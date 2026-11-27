@@ -69,10 +69,6 @@ const svg = {
   right: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
   chev: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#AEAEB2" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
   grip: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 9h14M5 15h14"/></svg>',
-  home: (c) => `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>`,
-  list: (c) => `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>`,
-  chart: (c) => `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>`,
-  fund: (c) => `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M9 11h6"/></svg>`,
 };
 
 function toast(msg) {
@@ -101,9 +97,10 @@ function sortedOps() {
 function tabbar(active) {
   const t = (r, label, icon) => {
     const on = active === r;
-    return `<button class="tab ${on ? 'on' : ''}" data-go="${r}" aria-current="${on ? 'page' : 'false'}">${icon(on ? '#1C1C1E' : '#636366')}<span>${label}</span></button>`;
+    const url = `url(icons/tab-${icon}.svg)`;
+    return `<button class="tab ${on ? 'on' : ''}" data-go="${r}" aria-current="${on ? 'page' : 'false'}"><i class="tab-ic" aria-hidden="true" style="-webkit-mask-image:${url};mask-image:${url}"></i><span>${label}</span></button>`;
   };
-  return `<nav class="dock" aria-label="Разделы"><div class="dock-bar">${t('home', 'Главная', svg.home)}${t('history', 'История', svg.list)}${t('stats', 'Статистика', svg.chart)}${t('fund', 'Фонд', svg.fund)}</div>
+  return `<nav class="dock" aria-label="Разделы"><div class="dock-bar">${t('home', 'Главная', 'home')}${t('history', 'История', 'history')}${t('stats', 'Статистика', 'stats')}${t('fund', 'Фонд', 'fund')}</div>
     <button class="dock-add" data-go="add" aria-label="Добавить расход">${svg.plus}</button></nav>`;
 }
 
