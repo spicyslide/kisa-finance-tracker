@@ -748,5 +748,19 @@ db.onAuth((session) => {
   const session = await db.session().catch(() => null);
   if (session) await enter(); else { state.phase = 'login'; render(); }
 })();
-// refresh "today" when the app comes back after midnight
-document.addEventListener('visibilitychange', () => { if (!document.hidden && state.phase === 'ready') guard(loadData); });
+// When the app comes back: refresh data ("today" may have changed) and pick up a newly published version.
+const currentBuild = document.querySelector('script[type=module][src*="assets/"]')?.getAttribute('src');
+async function checkForUpdate() {
+  if (!currentBuild || state.form || state.sheet) return;
+  try {
+    const html = await (await fetch(`./index.html?t=${Date.now()}`, { cache: 'no-store' })).text();
+    const latest = html.match(/<script[^>]+type="module"[^>]+src="([^"]+)"/)?.[1];
+    if (latest && latest !== currentBuild) location.reload();
+  } catch { /* offline: keep the current version */ }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  checkForUpdate();
+  if (state.phase === 'ready') guard(loadData);
+});
+checkForUpdate();
