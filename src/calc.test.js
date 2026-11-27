@@ -56,6 +56,22 @@ describe('daily limit (spec section 5)', () => {
   });
 });
 
+describe('limit for the next days', () => {
+  const now = d('2026-11-27'); // 4 days left
+  it('matches the phone example: overspend lowers it', () => {
+    const r = dailyLimit({ accounts: [acc('a', 472.92)], ops: [op('a', 230, '2026-11-27')], rates: {}, now });
+    expect(r).toMatchObject({ limit: 118.23, available: -111.77, nextDays: 80.97 });
+  });
+  it('underspend raises it, exact spend keeps it', () => {
+    const base = { accounts: [acc('a', 400)], rates: {}, now };
+    expect(dailyLimit({ ...base, ops: [op('a', 40, '2026-11-27')] }).nextDays).toBe(120);
+    expect(dailyLimit({ ...base, ops: [op('a', 100, '2026-11-27')] }).nextDays).toBe(100);
+  });
+  it('is empty on the last day', () => {
+    expect(dailyLimit({ accounts: [acc('a', 400)], ops: [], rates: {}, now: d('2026-11-30') }).nextDays).toBe(null);
+  });
+});
+
 describe('balances and reconciliation', () => {
   it('balance = base − app expenses; reconcile then spend', () => {
     const a = acc('a', 1000);
