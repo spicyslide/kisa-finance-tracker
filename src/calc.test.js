@@ -1,0 +1,123 @@
+import { describe, it, expect } from 'vitest';
+import {
+  daysLeft, dailyLimit, spentByAccount, accountBalance, reconcileBase, toGel, convert,
+  monthStats, fmt, parseAmount, parseCsv, addMonths,
+} from './calc.js';
+
+const d = (s) => new Date(`${s}T12:00:00`);
+const acc = (id, base, extra = {}) => ({ id, balance_base: base, currency: 'GEL', kind: 'free', archived: false, ...extra });
+const op = (account_id, amount, date, extra = {}) => ({
+  account_id, amount, amount_account: amount, amount_gel: amount, date, category_id: 'c1', is_imported: false, ...extra,
+});
+
+describe('days left', () => {
+  it('counts today', () => expect(daysLeft(d('2026-11-01'))).toBe(30));
+  it('last day is 1', () => expect(daysLeft(d('2026-11-30'))).toBe(1));
+  it('leap day', () => expect(daysLeft(d('2028-02-29'))).toBe(1));
+});
+
+describe('daily limit (spec section 5)', () => {
+  const now = d('2026-11-01'); // 30 days left
+  const rates = {};
+  it('limit stays 100 after spending, available goes down', () => {
+    const r = dailyLimit({ accounts: [acc('a', 3000)], ops: [op('a', 60, '2026-11-01')], rates, now });
+    expect(r).toMatchObject({ total: 2940, limit: 100, available: 40, spentToday: 60 });
+  });
+  it('overspend gives negative available', () => {
+    const r = dailyLimit({ accounts: [acc('a', 3000)], ops: [op('a', 110, '2026-11-01')], rates, now });
+    expect(r.available).toBe(-10);
+    expect(r.limit).toBe(100);
+  });
+  it('next day: 2890 / 29', () => {
+    const r = dailyLimit({ accounts: [acc('a', 3000)], ops: [op('a', 110, '2026-11-01')], rates, now: d('2026-11-02') });
+    expect(r.limit).toBe(99.66);
+    expect(r.available).toBe(99.66);
+  });
+  it('spending exactly the limit keeps tomorrow the same; underspend raises it', () => {
+    const t = d('2026-11-02');
+    expect(dailyLimit({ accounts: [acc('a', 3000)], ops: [op('a', 100, '2026-11-01')], rates, now: t }).limit).toBe(100);
+    expect(dailyLimit({ accounts: [acc('a', 3000)], ops: [op('a', 60, '2026-11-01')], rates, now: t }).limit).toBe(101.38);
+  });
+  it('reserve, archived accounts and imported history do not count', () => {
+    const accounts = [acc('a', 3000), acc('credo', 500, { kind: 'reserve' }), acc('old', 900, { archived: true })];
+    const ops = [op('credo', 70, '2026-11-01'), op('a', 999, '2026-11-01', { is_imported: true })];
+    const r = dailyLimit({ accounts, ops, rates, now });
+    expect(r).toMatchObject({ total: 3000, spentToday: 0, limit: 100 });
+  });
+  it('backdated expense spreads over remaining days', () => {
+    const r = dailyLimit({ accounts: [acc('a', 3000)], ops: [op('a', 290, '2026-10-31')], rates, now });
+    expect(r.limit).toBe(90.33);
+    expect(r.available).toBe(90.33);
+  });
+  it('foreign-currency account counts in GEL', () => {
+    const accounts = [acc('a', 2900), acc('am', 14500, { currency: 'AMD' })];
+    const r = dailyLimit({ accounts, ops: [], rates: { AMD: 0.0069 }, now });
+    expect(r.total).toBe(3000.05);
+  });
+});
+
+describe('balances and reconciliation', () => {
+  it('balance = base − app expenses; reconcile then spend', () => {
+    const a = acc('a', 1000);
+    let ops = [op('a', 100, '2026-11-01')];
+    let spent = spentByAccount(ops);
+    expect(accountBalance(a, spent)).toBe(900);
+    a.balance_base = reconcileBase(a, 850, spent);
+    expect(accountBalance(a, spent)).toBe(850);
+    ops = [...ops, op('a', 50, '2026-11-02')];
+    expect(accountBalance(a, spentByAccount(ops))).toBe(800);
+  });
+  it('deleting an old expense returns money', () => {
+    const a = acc('a', 1000);
+    expect(accountBalance(a, spentByAccount([]))).toBe(1000);
+  });
+});
+
+describe('currency', () => {
+  const rates = { USD: 2.7, AMD: 0.0069 };
+  it('to GEL', () => expect(toGel(10, 'USD', rates)).toBe(27));
+  it('AMD spent from TBC (GEL)', () => expect(convert(5000, 'AMD', 'GEL', rates)).toBeCloseTo(34.5));
+  it('AMD spent from Ameria (AMD) stays AMD', () => expect(convert(5000, 'AMD', 'AMD', rates)).toBe(5000));
+  it('GEL spent from Ameria converts to AMD', () => expect(convert(34.5, 'GEL', 'AMD', rates)).toBeCloseTo(5000));
+  it('missing rate throws', () => expect(() => toGel(1, 'EUR', rates)).toThrow());
+});
+
+describe('month statistics', () => {
+  const ops = [
+    op('a', 300, '2026-11-05', { category_id: 'pets' }),
+    op('a', 100, '2026-11-06', { category_id: 'food' }),
+    ...Array.from({ length: 12 }, (_, i) => op('a', 120, `${addMonths('2026-11', -(i + 1))}-10`, { category_id: 'food' })),
+  ];
+  it('past month compares to full average', () => {
+    const s = monthStats({ ops, month: '2026-11', now: d('2026-12-15') });
+    expect(s.total).toBe(400);
+    const food = s.rows.find((r) => r.categoryId === 'food');
+    expect(food).toMatchObject({ share: 25, avgMonth: 120, delta: -17 });
+    expect(s.rows[0].categoryId).toBe('pets');
+    expect(s.rows[0].delta).toBe(null); // no history to compare
+  });
+  it('current month compares to the same part of an average month', () => {
+    const s = monthStats({ ops, month: '2026-11', now: d('2026-11-15') }); // 15/30
+    const food = s.rows.find((r) => r.categoryId === 'food');
+    expect(food.avgCompare).toBe(60);
+    expect(food.delta).toBe(67);
+  });
+});
+
+describe('format and parse', () => {
+  it('fmt', () => {
+    expect(fmt(1048.73)).toBe('1 048,73 ₾');
+    expect(fmt(-24.85)).toBe('−24,85 ₾');
+    expect(fmt(2840, 'AMD')).toBe('2 840 ֏');
+  });
+  it('parseAmount', () => {
+    expect(parseAmount('43,30')).toBe(43.3);
+    expect(parseAmount('1 234.5')).toBe(1234.5);
+    expect(parseAmount('-5')).toBeNaN();
+    expect(parseAmount('1,234')).toBeNaN();
+  });
+  it('parseCsv with quotes and emoji', () => {
+    const rows = parseCsv('id,note\r\n1,"a, ""b"""\r\n2,Dogs ❤️\r\n');
+    expect(rows).toEqual([{ id: '1', note: 'a, "b"' }, { id: '2', note: 'Dogs ❤️' }]);
+  });
+});

@@ -1,0 +1,5 @@
+node_modules/
+.DS_Store
+# personal data never goes into this public repository
+*.csv
+*.xlsx
