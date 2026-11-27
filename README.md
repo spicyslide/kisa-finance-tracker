@@ -1,4 +1,4 @@
-# Finance Tracker
+# Kisa
 
 Personal expense tracker: a phone web app (PWA) that shows free money, a daily limit and how much is left for today.
 

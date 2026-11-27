@@ -143,6 +143,7 @@ ${y}`}class G extends Error{constructor({message:e,code:r,cause:n,name:s}){var i
       <div class="two"><button class="btn light" data-close>Отмена</button><button class="btn" data-cat-save>Сохранить</button></div>
       ${t.id?r.archived?'<button class="btn light" data-cat-unarchive>Вернуть из архива</button>':n?'<button class="btn danger" data-cat-archive>Убрать в архив</button>':'<button class="btn danger" data-cat-delete>Удалить категорию</button>':""}`}return`<div class="overlay" data-close-overlay><div class="sheet" role="dialog" aria-modal="true"><div class="grabber"></div>${e}</div></div>`}function ou(){const t=g.login;return`<div class="center-screen"><form class="login" id="loginform">
     <img class="logo" src="icons/app-180.png" alt="">
+    <div style="text-align:center;font-size:17px;font-weight:600;margin-top:-8px">Kisa</div>
     <div style="text-align:center;font-size:22px;font-weight:700">${t.mode==="in"?"Вход":"Создать аккаунт"}</div>
     <div class="field"><label for="email">Эл. почта</label><input id="email" type="email" autocomplete="email" required></div>
     <div class="field"><label for="pw">Пароль</label><input id="pw" type="password" autocomplete="${t.mode==="in"?"current-password":"new-password"}" minlength="8" required></div>

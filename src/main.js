@@ -370,6 +370,7 @@ function loginView() {
   const l = state.login;
   return `<div class="center-screen"><form class="login" id="loginform">
     <img class="logo" src="icons/app-180.png" alt="">
+    <div style="text-align:center;font-size:17px;font-weight:600;margin-top:-8px">Kisa</div>
     <div style="text-align:center;font-size:22px;font-weight:700">${l.mode === 'in' ? 'Вход' : 'Создать аккаунт'}</div>
     <div class="field"><label for="email">Эл. почта</label><input id="email" type="email" autocomplete="email" required></div>
     <div class="field"><label for="pw">Пароль</label><input id="pw" type="password" autocomplete="${l.mode === 'in' ? 'current-password' : 'new-password'}" minlength="8" required></div>
