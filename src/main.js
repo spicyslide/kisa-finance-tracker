@@ -104,9 +104,9 @@ function tabbar(active) {
     <button class="dock-add" data-go="add" aria-label="Добавить расход">${svg.plus}</button></nav>`;
 }
 
-function opRow(o, { swipe = false } = {}) {
+function opRow(o, { swipe = false, showDate = !swipe } = {}) {
   const c = byId(cats(), o.category_id), a = byId(accs(), o.account_id);
-  const meta = swipe ? `${esc(c?.name)} · ${esc(a?.name)}` : `${esc(c?.name)} · ${esc(a?.name)} · ${dayShort(o.date)}`;
+  const meta = showDate ? `${esc(c?.name)} · ${esc(a?.name)} · ${dayShort(o.date)}` : `${esc(c?.name)} · ${esc(a?.name)}`;
   const inner = `${catTile(c, 36)}
     <span class="grow" style="display:flex;flex-direction:column"><span class="ellipsis" style="font-size:15px">${esc(o.note || c?.name || '')}</span>
     <span class="xs muted ellipsis">${meta}</span></span>
@@ -149,7 +149,8 @@ function homeView() {
     <section class="card list">${free.map(accRow).join('')}</section>
     ${reserve.length ? `<section class="card list reserve">${reserve.map(accRow).join('')}</section>` : ''}
     <div class="section-head"><b>Последние операции</b><button class="link muted" style="background:none;border:none;font-size:15px" data-go="history">Все</button></div>
-    <section class="card list">${recent.length ? recent.map((o) => opRow(o)).join('') : '<div class="small muted" style="padding:16px 0">Пока пусто. Нажмите «+», чтобы добавить расход.</div>'}</section>
+    ${recent.length ? `<section class="card" style="overflow:hidden">${recent.map((o) => opRow(o, { swipe: true, showDate: true })).join('')}</section>`
+      : '<section class="card list"><div class="small muted" style="padding:16px 0">Пока пусто. Нажмите «+», чтобы добавить расход.</div></section>'}
   </main>
   ${tabbar('home')}</div>`;
 }
