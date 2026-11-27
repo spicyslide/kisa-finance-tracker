@@ -101,9 +101,10 @@ function sortedOps() {
 function tabbar(active) {
   const t = (r, label, icon) => {
     const on = active === r;
-    return `<button class="tab ${on ? 'on' : ''}" data-go="${r}" aria-current="${on ? 'page' : 'false'}">${icon(on ? '#1C1C1E' : '#636366')}${label}</button>`;
+    return `<button class="tab ${on ? 'on' : ''}" data-go="${r}" aria-current="${on ? 'page' : 'false'}">${icon(on ? '#1C1C1E' : '#636366')}<span>${label}</span></button>`;
   };
-  return `<nav class="tabbar">${t('home', 'Главная', svg.home)}${t('history', 'История', svg.list)}${t('stats', 'Статистика', svg.chart)}${t('fund', 'Фонд', svg.fund)}</nav>`;
+  return `<nav class="dock" aria-label="Разделы"><div class="dock-bar">${t('home', 'Главная', svg.home)}${t('history', 'История', svg.list)}${t('stats', 'Статистика', svg.chart)}${t('fund', 'Фонд', svg.fund)}</div>
+    <button class="dock-add" data-go="add" aria-label="Добавить расход">${svg.plus}</button></nav>`;
 }
 
 function opRow(o, { swipe = false } = {}) {
@@ -153,7 +154,6 @@ function homeView() {
     <div class="section-head"><b>Последние операции</b><button class="link muted" style="background:none;border:none;font-size:15px" data-go="history">Все</button></div>
     <section class="card list">${recent.length ? recent.map((o) => opRow(o)).join('') : '<div class="small muted" style="padding:16px 0">Пока пусто. Нажмите «+», чтобы добавить расход.</div>'}</section>
   </main>
-  <button class="fab" data-go="add" aria-label="Добавить расход">${svg.plus}</button>
   ${tabbar('home')}</div>`;
 }
 
