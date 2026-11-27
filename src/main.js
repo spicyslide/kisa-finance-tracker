@@ -140,12 +140,11 @@ function homeView() {
     </div>
     <section class="card hero">
       <div class="kv"><span class="muted" style="font-size:15px">Доступно сегодня</span>
-        <span class="big ${lim.available < 0 ? 'minus' : 'plus'}">${fmt(lim.available)}</span>
-        <span class="small muted">из ${fmt(lim.limit)} на сегодня</span></div>
+        <span class="big ${lim.available < 0 ? 'minus' : 'plus'}">${fmt(lim.available)}</span></div>
       <div class="sep"></div>
-      <div class="two">
-        <div class="kv"><span class="small muted">Лимит на следующие дни</span><b>${lim.nextDays === null ? '—' : `${fmt(lim.nextDays)}`}</b>${lim.nextDays === null ? '<span class="xs muted">последний день месяца</span>' : '<span class="xs muted">в день</span>'}</div>
-        <div class="kv"><span class="small muted">Свободных всего</span><b>${fmt(lim.total)}</b></div>
+      <div class="spread">
+        <div class="kv"><span class="small muted nowrap">Лимит на следующие дни</span><b>${lim.nextDays === null ? '—' : fmt(lim.nextDays)}</b></div>
+        <div class="kv right"><span class="small muted nowrap">Свободных всего</span><b>${fmt(lim.total)}</b></div>
       </div>
       ${state.missingRates.length ? `<span class="xs minus">Нет курса ${state.missingRates.join(', ')} — эти счета не учтены. Проверьте интернет.</span>` : ''}
     </section>
