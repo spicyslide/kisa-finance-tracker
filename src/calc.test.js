@@ -74,6 +74,8 @@ describe('limit for the next days', () => {
     expect(dec.nextDays).toBe(90.32); // January: 31 days
     const jan = dailyLimit({ accounts: [acc('a', 2800)], ops: [], rates: {}, now: d('2027-01-31') });
     expect(jan.nextDays).toBe(100); // February 2027: 28 days
+    const leap = dailyLimit({ accounts: [acc('a', 2900)], ops: [], rates: {}, now: d('2028-01-31') });
+    expect(leap.nextDays).toBe(100); // February 2028: 29 days
   });
 });
 

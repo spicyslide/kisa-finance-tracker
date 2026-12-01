@@ -58,9 +58,9 @@ const dateLabel = (iso) => {
   const d = parseIso(iso); return `${d.getDate()} ${MONTHS_GEN[d.getMonth()]}`;
 };
 
-const catTile = (c, size = 36) => {
+const catTile = (c, size = 36, round = false) => {
   const icon = c?.icon || 'default';
-  return `<span class="ct" aria-hidden="true" style="width:${size}px;height:${size}px;border-radius:${Math.round(size * 0.28)}px;background:${c?.tile_bg || '#EEEEF0'};color:${c?.tile_fg || '#48484A'}"><i style="-webkit-mask-image:url(icons/${icon}.svg);mask-image:url(icons/${icon}.svg)"></i></span>`;
+  return `<span class="ct" aria-hidden="true" style="width:${size}px;height:${size}px;border-radius:${round ? '50%' : `${Math.round(size * 0.28)}px`};background:${c?.tile_bg || '#EEEEF0'};color:${c?.tile_fg || '#48484A'}"><i style="-webkit-mask-image:url(icons/${icon}.svg);mask-image:url(icons/${icon}.svg)"></i></span>`;
 };
 const accTile = (a, size = 32) => `<span class="at" style="width:${size}px;height:${size}px"><img src="icons/${a?.icon || 'archive'}.svg" alt=""></span>`;
 const svg = {
@@ -186,7 +186,7 @@ function addView() {
     </div>
     ${f.showNote ? `<input id="note" class="note-input" placeholder="Комментарий" value="${esc(f.note)}" maxlength="200">` : ''}
     <div class="section-head" style="padding:2px 4px 0"><span class="small muted">Категория</span><button class="small muted" style="background:none;border:none" data-go="categories">Изменить список</button></div>
-    <div class="cat-grid">${activeCats.map((c) => `<button class="cat ${c.id === f.categoryId ? 'on' : ''}" data-cat="${c.id}" aria-pressed="${c.id === f.categoryId}">${catTile(c, 40)}<span>${esc(c.name)}</span></button>`).join('')}</div>
+    <div class="cat-grid">${activeCats.map((c) => `<button class="cat ${c.id === f.categoryId ? 'on' : ''}" data-cat="${c.id}" aria-pressed="${c.id === f.categoryId}">${catTile(c, 48, true)}<span>${esc(c.name)}</span></button>`).join('')}</div>
     <button class="btn" data-save ${valid && !state.busy ? '' : 'disabled'}>${f.id ? 'Сохранить' : 'Добавить'}</button>
     ${f.id ? `<button class="btn danger" data-del="${f.id}">Удалить расход</button>` : ''}
     ${f.imported ? '<span class="xs muted" style="text-align:center">Запись из истории: на балансы не влияет.</span>' : ''}
