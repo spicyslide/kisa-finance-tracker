@@ -67,8 +67,13 @@ describe('limit for the next days', () => {
     expect(dailyLimit({ ...base, ops: [op('a', 40, '2026-11-27')] }).nextDays).toBe(120);
     expect(dailyLimit({ ...base, ops: [op('a', 100, '2026-11-27')] }).nextDays).toBe(100);
   });
-  it('is empty on the last day', () => {
-    expect(dailyLimit({ accounts: [acc('a', 400)], ops: [], rates: {}, now: d('2026-11-30') }).nextDays).toBe(null);
+  it('on the last day spreads over the whole next month', () => {
+    const r = dailyLimit({ accounts: [acc('a', 3100)], ops: [], rates: {}, now: d('2026-11-30') });
+    expect(r).toMatchObject({ nextDays: 100, nextMonth: true });
+    const dec = dailyLimit({ accounts: [acc('a', 2800)], ops: [], rates: {}, now: d('2026-12-31') });
+    expect(dec.nextDays).toBe(90.32); // January: 31 days
+    const jan = dailyLimit({ accounts: [acc('a', 2800)], ops: [], rates: {}, now: d('2027-01-31') });
+    expect(jan.nextDays).toBe(100); // February 2027: 28 days
   });
 });
 

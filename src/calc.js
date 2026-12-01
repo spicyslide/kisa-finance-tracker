@@ -73,8 +73,9 @@ export function dailyLimit({ accounts, ops, rates, now = new Date() }) {
     limit: round2(limit),
     available: round2(limit - spentToday),
     // What each remaining day gets if today's spending stops here: grows after underspending,
-    // shrinks after overspending. None on the last day of the month.
-    nextDays: days > 1 ? round2(total / (days - 1)) : null,
+    // shrinks after overspending. On the last day of the month: per day of the whole next month.
+    nextDays: round2(total / (days > 1 ? days - 1 : daysInMonth(now.getFullYear(), now.getMonth() + 1))),
+    nextMonth: days === 1,
   };
 }
 

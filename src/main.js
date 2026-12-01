@@ -141,7 +141,7 @@ function homeView() {
         <span class="big ${lim.available < 0 ? 'minus' : 'plus'}">${fmt(lim.available)}</span></div>
       <div class="sep"></div>
       <div class="spread">
-        <div class="kv"><span class="small muted nowrap">Лимит на следующие дни</span><b>${lim.nextDays === null ? '—' : fmt(lim.nextDays)}</b></div>
+        <div class="kv"><span class="small muted nowrap">Лимит на следующие дни</span><b>${fmt(lim.nextDays)}</b></div>
         <div class="kv right"><span class="small muted nowrap">Свободных всего</span><b>${fmt(lim.total)}</b></div>
       </div>
       ${state.missingRates.length ? `<span class="xs minus">Нет курса ${state.missingRates.join(', ')} — эти счета не учтены. Проверьте интернет.</span>` : ''}
@@ -331,6 +331,10 @@ function sheetView() {
         <span class="amt-col"><span class="amt">${fmt(bal, a.currency)}</span>${a.currency !== 'GEL' && rates[a.currency] ? `<span class="xs muted">${fmt(toGel(bal, a.currency, rates))}</span>` : ''}</span></div>
       <div class="field"><label for="actual">Фактический остаток, ${symbol(a.currency)}</label>
         <input id="actual" class="strong" inputmode="decimal" autocomplete="off" placeholder="${String(bal).replace('.', ',')}"></div>
+      <button class="toggle-row" data-acckind role="switch" aria-checked="${a.kind === 'free'}">
+        <span class="grow" style="display:flex;flex-direction:column;text-align:left"><span style="font-size:16px">Учитывать в общем балансе</span>
+        <span class="xs muted">«Свободных всего» и дневной лимит</span></span>
+        <span class="switch ${a.kind === 'free' ? 'on' : ''}" aria-hidden="true"></span></button>
       <div class="two"><button class="btn light" data-close>Отмена</button><button class="btn" data-reconcile-save>Сохранить</button></div>`;
   }
   if (s.type === 'account') {
@@ -514,9 +518,19 @@ app.addEventListener('click', (e) => {
 
   // home
   if (d.reconcile) { state.sheet = { type: 'reconcile', accountId: d.reconcile }; render(); setTimeout(() => document.getElementById('actual')?.focus(), 50); return; }
+  if (d.acckind !== undefined) {
+    const a = byId(accs(), state.sheet.accountId);
+    const typed = document.getElementById('actual')?.value;
+    guard(async () => {
+      Object.assign(a, await db.updateAccount(a.id, { kind: a.kind === 'free' ? 'reserve' : 'free' }));
+    }).then(() => { const el = document.getElementById('actual'); if (el && typed) el.value = typed; });
+    return;
+  }
   if (d.reconcileSave !== undefined) {
     const a = byId(accs(), state.sheet.accountId);
-    const actual = parseAmount(document.getElementById('actual').value.replace('−', '-'));
+    const raw = document.getElementById('actual').value;
+    if (!raw.trim()) { state.sheet = null; render(); return; }
+    const actual = parseAmount(raw.replace('−', '-'));
     if (!Number.isFinite(actual)) { toast('Введите сумму'); return; }
     guard(async () => {
       const base = reconcileBase(a, actual, spentByAccount(state.data.ops));
