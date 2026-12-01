@@ -9,6 +9,7 @@ import { QUICK_CURRENCIES, ALL_CURRENCIES, CATEGORY_ICONS, PALETTE } from './def
 
 // ---------------------------------------------------------------- state
 const app = document.getElementById('app');
+const skeleton = app.innerHTML; // home-screen skeleton from index.html, reused while loading
 const state = {
   phase: 'loading',          // loading | login | ready
   login: { mode: 'in', error: '', info: '' },
@@ -387,7 +388,7 @@ function loginView() {
 // ---------------------------------------------------------------- render
 let sortable = null;
 function render() {
-  if (state.phase === 'loading') { app.innerHTML = '<div class="loading">Загрузка…</div>'; return; }
+  if (state.phase === 'loading') { if (!app.querySelector('.skeleton')) app.innerHTML = skeleton; return; }
   if (state.phase === 'login') { app.innerHTML = loginView() + (state.toast ? `<div class="toast">${esc(state.toast)}</div>` : ''); return; }
   const [r] = route();
   let html;
