@@ -164,3 +164,96 @@ export function parseCsv(text) {
   const [head, ...body] = rows;
   return body.map((r) => Object.fromEntries(head.map((h, i) => [h.replace(/^﻿/, ''), r[i] ?? ''])));
 }
+
+// ---------- Calculator keypad ----------
+// Expressions are kept as typed: digits, "," for decimals, operators + − × ÷ and % after a number.
+export const KP_OPS = ['+', '−', '×', '÷'];
+const isOp = (ch) => KP_OPS.includes(ch);
+const lastNumber = (expr) => expr.split(/[+−×÷]/).pop();
+
+/** Apply one keypad key to an expression string and return the new string. */
+export function kpInput(expr, key) {
+  const s = expr || '';
+  const last = s.slice(-1);
+  if (key === 'C') return '';
+  if (key === '⌫') return s.slice(0, -1);
+  if (/^\d$/.test(key)) {
+    const num = lastNumber(s);
+    if (last === '%' || s.length >= 40) return s;
+    if (/,\d\d$/.test(num)) return s;                       // already two decimals
+    if (num === '0') return s.slice(0, -1) + key;           // no leading zeros
+    return s + key;
+  }
+  if (key === ',') {
+    const num = lastNumber(s);
+    if (last === '%' || num.includes(',')) return s;
+    return s + (num === '' ? '0,' : ',');
+  }
+  if (key === '%') {
+    if (!/[\d,]$/.test(s)) return s;
+    return s.replace(/,$/, '') + '%';
+  }
+  if (isOp(key)) {
+    if (s === '') return s;
+    if (isOp(last)) return s.slice(0, -1) + key;
+    return s.replace(/,$/, '') + key;
+  }
+  return s;
+}
+
+/**
+ * Value of an expression or null if it can't be computed. A trailing operator is ignored.
+ * × and ÷ go before + and −. Percent works like the iPhone calculator:
+ * a + b% = a + a·b/100, a − b% = a − a·b/100, a × b% = a·b/100, a ÷ b% = a / (b/100), b% alone = b/100.
+ */
+export function evalExpr(expr) {
+  let s = String(expr ?? '').replace(/\s/g, '');
+  while (s && (isOp(s.slice(-1)) || s.slice(-1) === ',')) s = s.slice(0, -1);
+  if (!s) return null;
+  const tokens = s.match(/\d+(?:,\d*)?%?|[+−×÷]/g);
+  if (!tokens || tokens.join('') !== s) return null;
+  // Split into additive terms; each term is a chain of × and ÷.
+  const terms = [];
+  let sign = 1, chain = [];
+  const flush = () => { if (chain.length) terms.push({ sign, chain }); chain = []; };
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t === '+' || t === '−') {
+      if (i === 0 && t === '−') { sign = -1; continue; }   // a negative result kept from before
+      if (i === 0 || isOp(tokens[i - 1])) return null;
+      flush(); sign = t === '+' ? 1 : -1;
+    } else if (t === '×' || t === '÷') {
+      if (i === 0 || isOp(tokens[i - 1])) return null;
+      chain.push(t);
+    } else {
+      chain.push({ value: Number(t.replace('%', '').replace(',', '.')), pct: t.endsWith('%') });
+    }
+  }
+  flush();
+  let total = 0;
+  for (const { sign: sg, chain: ch } of terms) {
+    let v;
+    if (ch.length === 1 && ch[0].pct && terms.length > 1 && total !== 0) v = total * ch[0].value / 100; // a ± b%
+    else {
+      v = ch[0].pct ? ch[0].value / 100 : ch[0].value;
+      for (let i = 1; i < ch.length; i += 2) {
+        const n = ch[i + 1].pct ? ch[i + 1].value / 100 : ch[i + 1].value;
+        if (ch[i] === '×') v *= n;
+        else { if (n === 0) return null; v /= n; }
+      }
+    }
+    total += sg * v;
+  }
+  return Number.isFinite(total) ? round2(total) : null;
+}
+
+/** "250−15%" → "250 − 15%" for display. */
+export const kpPretty = (expr) => String(expr || '').replace(/([+−×÷])/g, ' $1 ');
+/** Number → expression string the keypad can continue editing: 212.5 → "212,50", 42 → "42". */
+export const kpFromNumber = (n) => {
+  if (!Number.isFinite(n)) return '';
+  const r = round2(n);
+  return (Number.isInteger(r) ? String(r) : r.toFixed(2)).replace('.', ',').replace('-', '−');
+};
+/** True when the expression has something to compute (an operator or a percent). */
+export const kpHasOps = (expr) => /[+−×÷%]/.test(String(expr || '').replace(/^−/, ''));

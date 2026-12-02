@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   daysLeft, dailyLimit, spentByAccount, accountBalance, reconcileBase, toGel, convert,
-  monthStats, fmt, parseAmount, parseCsv, addMonths,
+  monthStats, fmt, parseAmount, parseCsv, addMonths, evalExpr, kpInput, kpPretty, kpFromNumber, kpHasOps,
 } from './calc.js';
 
 const d = (s) => new Date(`${s}T12:00:00`);
@@ -142,5 +142,52 @@ describe('format and parse', () => {
   it('parseCsv with quotes and emoji', () => {
     const rows = parseCsv('id,note\r\n1,"a, ""b"""\r\n2,Dogs ❤️\r\n');
     expect(rows).toEqual([{ id: '1', note: 'a, "b"' }, { id: '2', note: 'Dogs ❤️' }]);
+  });
+});
+
+describe('calculator', () => {
+  const type = (keys) => [...keys].reduce((s, k) => kpInput(s, k), '');
+  it('evaluates with precedence', () => {
+    expect(evalExpr('12,5+30×2')).toBe(72.5);
+    expect(evalExpr('100÷4−5')).toBe(20);
+    expect(evalExpr('10÷3')).toBe(3.33);
+    expect(evalExpr('42')).toBe(42);
+    expect(evalExpr('0,5')).toBe(0.5);
+  });
+  it('percent works like the iPhone calculator', () => {
+    expect(evalExpr('250−15%')).toBe(212.5);
+    expect(evalExpr('250+18%')).toBe(295);
+    expect(evalExpr('250×15%')).toBe(37.5);
+    expect(evalExpr('250÷50%')).toBe(500);
+    expect(evalExpr('15%')).toBe(0.15);
+    expect(evalExpr('100+50−10%')).toBe(135);
+  });
+  it('ignores a trailing operator, rejects bad input', () => {
+    expect(evalExpr('12+')).toBe(12);
+    expect(evalExpr('')).toBe(null);
+    expect(evalExpr('5÷0')).toBe(null);
+    expect(evalExpr('abc')).toBe(null);
+    expect(evalExpr('10−20')).toBe(-10);
+    expect(evalExpr(kpFromNumber(-10))).toBe(-10);
+    expect(evalExpr('−10+25')).toBe(15);
+  });
+  it('keypad input rules', () => {
+    expect(type('12,345')).toBe('12,34');          // two decimals max
+    expect(type('007')).toBe('7');                 // no leading zeros
+    expect(type(',5')).toBe('0,5');
+    expect(type('5+×3')).toBe('5×3');              // operator replaces operator
+    expect(type('+5')).toBe('5');                  // no leading operator
+    expect(type('5,,5')).toBe('5,5');
+    expect(type('50%5')).toBe('50%');              // nothing after percent but an operator
+    expect(type('50%%')).toBe('50%');
+    expect(kpInput('12+3', '⌫')).toBe('12+');
+    expect(kpInput('12+3', 'C')).toBe('');
+  });
+  it('helpers', () => {
+    expect(kpPretty('250−15%')).toBe('250 − 15%');
+    expect(kpFromNumber(212.5)).toBe('212,50');
+    expect(kpFromNumber(42)).toBe('42');
+    expect(kpHasOps('250')).toBe(false);
+    expect(kpHasOps('250−15%')).toBe(true);
   });
 });

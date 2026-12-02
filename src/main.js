@@ -4,6 +4,7 @@ import { db } from './db.js';
 import {
   dailyLimit, spentByAccount, accountBalance, reconcileBase, toGel, convert, monthStats, monthKey,
   addMonths, todayIso, daysLeft, fmt, parseAmount, parseCsv, round2, SYMBOL,
+  evalExpr, kpInput, kpPretty, kpFromNumber, kpHasOps,
 } from './calc.js';
 import { QUICK_CURRENCIES, ALL_CURRENCIES, CATEGORY_ICONS, PALETTE } from './defaults.js';
 
@@ -23,6 +24,7 @@ const state = {
   toast: '',
   busy: false,
   imp: null,                 // import screen state
+  kp: null,                  // calculator keypad: which field it types into ('amount' | 'actual' | 'gsaved' | 'gtarget')
 };
 const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
@@ -69,8 +71,45 @@ const svg = {
   left: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   right: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
   chev: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#AEAEB2" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+  back: '<svg width="26" height="22" viewBox="0 0 26 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M8 2h15a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 23 20H8l-6.5-9z"/><path d="M12 7l8 8M20 7l-8 8"/></svg>',
   grip: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 9h14M5 15h14"/></svg>',
 };
+
+// ---------- calculator keypad
+const kpGet = (t) => (t === 'amount' ? state.form?.amount : t === 'actual' ? state.sheet?.actual
+  : t === 'gsaved' ? state.sheet?.draft?.saved : t === 'gtarget' ? state.sheet?.draft?.target : '') || '';
+function kpSet(t, v) {
+  if (t === 'amount') state.form.amount = v;
+  else if (t === 'actual') state.sheet.actual = v;
+  else if (t === 'gsaved') state.sheet.draft.saved = v;
+  else if (t === 'gtarget') state.sheet.draft.target = v;
+}
+/** Replace the expression with its result (on «Готово» or when leaving the field). */
+function kpCommit() {
+  const t = state.kp;
+  if (!t) return;
+  const e = kpGet(t);
+  if (kpHasOps(e) || /,$/.test(e)) { const v = evalExpr(e); kpSet(t, v === null ? '' : kpFromNumber(v)); }
+  state.kp = null;
+}
+/** The tappable value of a keypad field: expression with a caret while typing, result preview under it. */
+function kpField(t, { placeholder = '0', sym = '', big = false } = {}) {
+  const e = kpGet(t), on = state.kp === t;
+  const v = kpHasOps(e) ? evalExpr(e) : null;
+  const text = e ? esc(kpPretty(e)) : `<span class="ph">${esc(placeholder)}</span>`;
+  return `<button class="kp-field ${big ? 'big' : ''} ${on ? 'on' : ''} ${e.length > 9 ? 'long' : ''}" data-kp="${t}" aria-label="Сумма">
+    <span class="kp-expr">${text}${on ? '<span class="caret"></span>' : ''}${sym ? `<span class="sym">${esc(sym)}</span>` : ''}</span>
+    ${on && v !== null ? `<span class="kp-preview ${v < 0 ? 'minus' : ''}">= ${fmt(v).replace(/ ₾$/, '')}${sym ? ` ${esc(sym)}` : ''}</span>` : ''}</button>`;
+}
+const KP_KEYS = [['C', 'fn', 'Стереть всё'], ['⌫', 'fn', 'Стереть символ'], ['%', 'fn', 'Процент'], ['÷', 'op', 'Разделить'],
+  ['7'], ['8'], ['9'], ['×', 'op', 'Умножить'], ['4'], ['5'], ['6'], ['−', 'op', 'Минус'],
+  ['1'], ['2'], ['3'], ['+', 'op', 'Плюс'], [','], ['0']];
+function keypad(inSheet = false) {
+  if (!state.kp) return '';
+  return `<div class="kpad ${inSheet ? 'in-sheet' : ''}" role="group" aria-label="Калькулятор">${KP_KEYS.map(([k, c = '', label]) =>
+    `<button class="k ${c}" data-key="${k}" ${label ? `aria-label="${label}"` : ''}>${k === '⌫' ? svg.back : k}</button>`).join('')}
+    <button class="k done" data-key="done">Готово</button></div>`;
+}
 
 function toast(msg) {
   state.toast = msg; render();
@@ -160,7 +199,7 @@ function homeView() {
 function newForm(op) {
   const activeAccs = accs().filter((a) => !a.archived);
   if (op) {
-    return { id: op.id, amount: String(op.amount).replace('.', ','), currency: op.currency, accountId: op.account_id,
+    return { id: op.id, amount: kpFromNumber(Number(op.amount)), currency: op.currency, accountId: op.account_id,
       date: op.date, note: op.note || '', categoryId: op.category_id, showNote: !!op.note, imported: op.is_imported };
   }
   const lastAcc = store.get('lastAccount');
@@ -175,10 +214,10 @@ function addView() {
   const acc = byId(accs(), f.accountId);
   const quick = QUICK_CURRENCIES.includes(f.currency) ? QUICK_CURRENCIES : [...QUICK_CURRENCIES, f.currency];
   const activeCats = cats().filter((c) => !c.archived || c.id === f.categoryId);
-  const valid = parseAmount(f.amount) > 0 && f.categoryId && f.accountId;
-  return `<div class="screen white"><main class="content white" style="padding-bottom:calc(24px + var(--safe-bottom))">
+  const valid = evalExpr(f.amount) > 0 && f.categoryId && f.accountId;
+  return `<div class="screen white ${state.kp ? 'kp-open' : ''}"><main class="content white" style="padding-bottom:calc(24px + var(--safe-bottom))">
     <div class="topbar"><button class="link" data-back>Отмена</button><span class="title">${f.id ? 'Расход' : 'Новый расход'}</span><span></span></div>
-    <div class="amount-wrap"><input id="amount" class="amount-input" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(f.amount)}" aria-label="Сумма" style="width:${Math.max(2, f.amount.length || 1) + 0.5}ch;max-width:75%"><span class="sym">${symbol(f.currency)}</span></div>
+    ${kpField('amount', { sym: symbol(f.currency), big: true })}
     <div class="chips center">${quick.map((c) => `<button class="chip ${c === f.currency ? 'on' : ''}" data-cur="${c}">${c}</button>`).join('')}<button class="chip muted" data-sheet="currency">Ещё…</button></div>
     <div class="chips">
       <button class="pill" data-sheet="account">Счёт: ${esc(acc?.name || '—')} ▾</button>
@@ -191,7 +230,7 @@ function addView() {
     <button class="btn" data-save ${valid && !state.busy ? '' : 'disabled'}>${f.id ? 'Сохранить' : 'Добавить'}</button>
     ${f.id ? `<button class="btn danger" data-del="${f.id}">Удалить расход</button>` : ''}
     ${f.imported ? '<span class="xs muted" style="text-align:center">Запись из истории: на балансы не влияет.</span>' : ''}
-  </main></div>`;
+  </main>${keypad()}</div>`;
 }
 
 // ---------- history
@@ -330,8 +369,9 @@ function sheetView() {
     inner = `<div class="row">${accTile(a, 40)}<div style="display:flex;flex-direction:column"><span style="font-size:20px;font-weight:700">${esc(a.name)}</span></div></div>
       <div class="row" style="align-items:flex-start;justify-content:space-between;font-size:15px"><span class="muted">Сейчас в приложении</span>
         <span class="amt-col"><span class="amt">${fmt(bal, a.currency)}</span>${a.currency !== 'GEL' && rates[a.currency] ? `<span class="xs muted">${fmt(toGel(bal, a.currency, rates))}</span>` : ''}</span></div>
-      <div class="field"><label for="actual">Фактический остаток, ${symbol(a.currency)}</label>
-        <input id="actual" class="strong" inputmode="decimal" autocomplete="off" placeholder="${String(bal).replace('.', ',')}"></div>
+      <div class="field"><span class="lbl">Фактический остаток, ${symbol(a.currency)}</span>
+        ${kpField('actual', { placeholder: String(bal).replace('.', ',') })}</div>
+      ${keypad(true)}
       <button class="toggle-row" data-acckind role="switch" aria-checked="${a.kind === 'free'}">
         <span class="grow" style="display:flex;flex-direction:column;text-align:left"><span style="font-size:16px">Учитывать в общем балансе</span>
         <span class="xs muted">«Свободных всего» и дневной лимит</span></span>
@@ -352,8 +392,10 @@ function sheetView() {
     inner = `<h2>${s.id ? 'Цель' : 'Новая цель'}</h2>
       <div class="field"><label for="gname">Название</label><input id="gname" value="${esc(d.name)}" maxlength="60"></div>
       <div class="field"><span class="lbl">Валюта цели</span><div class="chips">${quick.map((c) => `<button class="chip ${c === d.currency ? 'on' : ''}" data-gcur="${c}">${c}</button>`).join('')}<button class="chip muted" data-gcur="more">Ещё…</button></div></div>
-      <div class="field"><label for="gsaved">Накоплено, ${symbol(d.currency)}</label><input id="gsaved" inputmode="decimal" placeholder="0" value="${esc(d.saved)}"></div>
-      <div class="field"><label for="gtarget">Цель, ${symbol(d.currency)}</label><input id="gtarget" inputmode="decimal" placeholder="0" value="${esc(d.target)}"></div>
+      <div class="field"><span class="lbl">Накоплено, ${symbol(d.currency)}</span>${kpField('gsaved')}</div>
+      ${state.kp === 'gsaved' ? keypad(true) : ''}
+      <div class="field"><span class="lbl">Цель, ${symbol(d.currency)}</span>${kpField('gtarget')}</div>
+      ${state.kp === 'gtarget' ? keypad(true) : ''}
       <div class="two"><button class="btn light" data-close>Отмена</button><button class="btn" data-goal-save>Сохранить</button></div>
       ${s.id ? '<button class="btn danger" data-goal-del>Удалить цель</button>' : ''}`;
   }
@@ -436,7 +478,7 @@ async function loadData() {
 
 async function saveExpense() {
   const f = state.form;
-  const amount = parseAmount(f.amount);
+  const amount = evalExpr(f.amount);
   if (!(amount > 0)) throw new Error('Введите сумму');
   const acc = byId(accs(), f.accountId);
   const rates = f.currency === 'GEL' && acc.currency === 'GEL' ? {} : await db.rates(f.date);
@@ -467,8 +509,6 @@ async function deleteOp(id) {
   await db.deleteOp(id);
   state.data.ops = state.data.ops.filter((o) => o.id !== id);
 }
-
-function num(v) { const n = parseAmount(v); return Number.isFinite(n) ? n : NaN; }
 
 async function prepareImport(file) {
   const text = await file.text();
@@ -509,8 +549,16 @@ app.addEventListener('click', (e) => {
   if (!t) return;
   const d = t.dataset;
 
-  if (d.closeOverlay !== undefined) { if (e.target === t) { state.sheet = null; render(); } return; }
-  if (d.close !== undefined) { state.sheet = null; render(); return; }
+  // calculator keypad
+  if (d.key) {
+    if (d.key === 'done') kpCommit();
+    else kpSet(state.kp, kpInput(kpGet(state.kp), d.key));
+    render(); return;
+  }
+  if (d.kp) { if (state.kp !== d.kp) { readGoalDraft(); kpCommit(); state.kp = d.kp; } render(); return; }
+
+  if (d.closeOverlay !== undefined) { if (e.target === t) { state.sheet = null; state.kp = null; render(); } return; }
+  if (d.close !== undefined) { state.sheet = null; state.kp = null; render(); return; }
   if (d.go) { if (d.go === 'add') state.form = newForm(); go(d.go); return; }
   if (d.back !== undefined) { state.form = null; if (history.length > 1) history.back(); else go('home'); return; }
 
@@ -518,25 +566,24 @@ app.addEventListener('click', (e) => {
   if (d.loginmode !== undefined) { state.login = { mode: state.login.mode === 'in' ? 'up' : 'in', error: '', info: '' }; render(); return; }
 
   // home
-  if (d.reconcile) { state.sheet = { type: 'reconcile', accountId: d.reconcile }; render(); setTimeout(() => document.getElementById('actual')?.focus(), 50); return; }
+  if (d.reconcile) { state.sheet = { type: 'reconcile', accountId: d.reconcile, actual: '' }; state.kp = 'actual'; render(); return; }
   if (d.acckind !== undefined) {
     const a = byId(accs(), state.sheet.accountId);
-    const typed = document.getElementById('actual')?.value;
     guard(async () => {
       Object.assign(a, await db.updateAccount(a.id, { kind: a.kind === 'free' ? 'reserve' : 'free' }));
-    }).then(() => { const el = document.getElementById('actual'); if (el && typed) el.value = typed; });
+    });
     return;
   }
   if (d.reconcileSave !== undefined) {
     const a = byId(accs(), state.sheet.accountId);
-    const raw = document.getElementById('actual').value;
-    if (!raw.trim()) { state.sheet = null; render(); return; }
-    const actual = parseAmount(raw.replace('−', '-'));
-    if (!Number.isFinite(actual)) { toast('Введите сумму'); return; }
+    const raw = state.sheet.actual || '';
+    if (!raw) { state.sheet = null; state.kp = null; render(); return; }
+    const actual = evalExpr(raw);
+    if (actual === null) { toast('Проверьте сумму'); return; }
     guard(async () => {
       const base = reconcileBase(a, actual, spentByAccount(state.data.ops));
       Object.assign(a, await db.updateAccount(a.id, { balance_base: base }));
-      state.sheet = null;
+      state.sheet = null; state.kp = null;
     });
     return;
   }
@@ -552,7 +599,7 @@ app.addEventListener('click', (e) => {
 
   // expense form
   if (d.cur) { state.form.currency = d.cur; render(); return; }
-  if (d.cat) { state.form.categoryId = d.cat; render(); return; }
+  if (d.cat) { kpCommit(); state.form.categoryId = d.cat; render(); return; }
   if (d.note !== undefined) { state.form.showNote = true; render(); document.getElementById('note')?.focus(); return; }
   if (d.sheet === 'account') { state.sheet = { type: 'account' }; render(); return; }
   if (d.sheet === 'currency') { state.sheet = { type: 'currency', for: 'expense' }; render(); return; }
@@ -562,7 +609,7 @@ app.addEventListener('click', (e) => {
     else { state.form.currency = d.pickcur; state.sheet = null; }
     render(); return;
   }
-  if (d.save !== undefined) { guard(saveExpense); return; }
+  if (d.save !== undefined) { kpCommit(); guard(saveExpense); return; }
 
   // history
   if (d.more !== undefined) { state.historyLimit += 300; render(); return; }
@@ -576,27 +623,29 @@ app.addEventListener('click', (e) => {
   if (d.goal) {
     const g = d.goal === 'new' ? null : byId(state.data.goals, d.goal);
     state.sheet = { type: 'goal', id: g?.id || null, draft: g
-      ? { name: g.name, currency: g.currency, saved: String(g.saved).replace('.', ','), target: String(g.target).replace('.', ',') }
+      ? { name: g.name, currency: g.currency, saved: kpFromNumber(Number(g.saved)), target: kpFromNumber(Number(g.target)) }
       : { name: '', currency: 'GEL', saved: '', target: '' } };
+    state.kp = null;
     render(); return;
   }
   if (d.gcur) {
     readGoalDraft();
-    if (d.gcur === 'more') state.sheet = { type: 'currency', for: 'goal', draft: state.sheet.draft, back: state.sheet };
+    if (d.gcur === 'more') { kpCommit(); state.sheet = { type: 'currency', for: 'goal', draft: state.sheet.draft, back: state.sheet }; }
     else state.sheet.draft.currency = d.gcur;
     render(); return;
   }
   if (d.goalSave !== undefined) {
     readGoalDraft();
     const g = state.sheet.draft;
-    const saved = g.saved === '' ? 0 : num(g.saved), target = g.target === '' ? 0 : num(g.target);
+    kpCommit();
+    const saved = g.saved === '' ? 0 : evalExpr(g.saved), target = g.target === '' ? 0 : evalExpr(g.target);
     if (!g.name.trim()) { toast('Введите название'); return; }
-    if (!Number.isFinite(saved) || !Number.isFinite(target)) { toast('Проверьте суммы'); return; }
+    if (!Number.isFinite(saved) || !Number.isFinite(target) || saved < 0 || target < 0) { toast('Проверьте суммы'); return; }
     const row = { name: g.name.trim(), currency: g.currency, saved, target };
     guard(async () => {
       if (state.sheet.id) Object.assign(byId(state.data.goals, state.sheet.id), await db.updateGoal(state.sheet.id, row));
       else state.data.goals.push(await db.addGoal({ ...row, sort_order: state.data.goals.length + 1 }));
-      state.sheet = null;
+      state.sheet = null; state.kp = null;
     });
     return;
   }
@@ -646,24 +695,17 @@ app.addEventListener('click', (e) => {
 
 function readGoalDraft() {
   const g = state.sheet?.draft; if (!g) return;
-  for (const [k, id] of [['name', 'gname'], ['saved', 'gsaved'], ['target', 'gtarget']]) { const el = document.getElementById(id); if (el) g[k] = el.value; }
+  const el = document.getElementById('gname'); if (el) g.name = el.value;
 }
 function readCatDraft() { const el = document.getElementById('cname'); if (el) state.sheet.draft.name = el.value; }
 
 app.addEventListener('input', (e) => {
   const id = e.target.id;
   if (!state.form) return;
-  if (id === 'amount') {
-    const v = e.target.value.replace(/[^\d.,]/g, '').replace('.', ',');
-    const [i, ...rest] = v.split(',');
-    const clean = rest.length ? `${i},${rest.join('').slice(0, 2)}` : i;
-    if (clean !== e.target.value) e.target.value = clean;
-    state.form.amount = clean;
-    e.target.style.width = `${Math.max(2, clean.length || 1) + 0.5}ch`;
-    const btn = app.querySelector('[data-save]');
-    if (btn) btn.disabled = !(parseAmount(clean) > 0 && state.form.categoryId);
-  }
   if (id === 'note') state.form.note = e.target.value;
+});
+app.addEventListener('focusin', (e) => {
+  if (state.kp && e.target.matches('input:not([type=date]):not([type=file])')) { kpCommit(); const id = e.target.id; render(); document.getElementById(id)?.focus(); }
 });
 app.addEventListener('change', (e) => {
   if (e.target.id === 'date' && state.form) { state.form.date = e.target.value || todayIso(); render(); }
@@ -726,12 +768,12 @@ app.addEventListener('touchend', () => {
 window.addEventListener('hashchange', () => {
   const [r, id] = route();
   if (r === 'add' && !state.form) state.form = newForm();
+  state.kp = r === 'add' ? 'amount' : null;
   if (r === 'edit' && (!state.form || state.form.id !== id)) { const o = byId(state.data.ops, id); state.form = o ? newForm(o) : null; if (!o) go('home'); }
   if (r !== 'add' && r !== 'edit') state.form = null;
   if (r !== 'import') state.imp = null;
   state.sheet = null;
   render();
-  if (r === 'add') setTimeout(() => document.getElementById('amount')?.focus(), 60);
   if (!['history', 'stats'].includes(r)) window.scrollTo(0, 0);
 });
 
@@ -745,7 +787,7 @@ async function doEnter() {
     await loadData();
     state.phase = 'ready';
     const [r, id] = route();
-    if (r === 'add') state.form = newForm();
+    if (r === 'add') { state.form = newForm(); state.kp = 'amount'; }
     if (r === 'edit') { const o = byId(state.data.ops, id); state.form = o ? newForm(o) : null; }
   } catch (e) {
     console.error(e);
