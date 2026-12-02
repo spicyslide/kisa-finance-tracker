@@ -104,9 +104,9 @@ function kpField(t, { placeholder = '0', sym = '', big = false } = {}) {
 const KP_KEYS = [['C', 'fn', 'Стереть всё'], ['⌫', 'fn', 'Стереть символ'], ['%', 'fn', 'Процент'], ['÷', 'op', 'Разделить'],
   ['7'], ['8'], ['9'], ['×', 'op', 'Умножить'], ['4'], ['5'], ['6'], ['−', 'op', 'Минус'],
   ['1'], ['2'], ['3'], ['+', 'op', 'Плюс'], [','], ['0']];
-function keypad(inSheet = false) {
+function keypad() {
   if (!state.kp) return '';
-  return `<div class="kpad ${inSheet ? 'in-sheet' : ''}" role="group" aria-label="Калькулятор">${KP_KEYS.map(([k, c = '', label]) =>
+  return `<div class="kpad" role="group" aria-label="Калькулятор">${KP_KEYS.map(([k, c = '', label]) =>
     `<button class="k ${c}" data-key="${k}" ${label ? `aria-label="${label}"` : ''}>${k === '⌫' ? svg.back : k}</button>`).join('')}
     <button class="k done" data-key="done">Готово</button></div>`;
 }
@@ -371,7 +371,6 @@ function sheetView() {
         <span class="amt-col"><span class="amt">${fmt(bal, a.currency)}</span>${a.currency !== 'GEL' && rates[a.currency] ? `<span class="xs muted">${fmt(toGel(bal, a.currency, rates))}</span>` : ''}</span></div>
       <div class="field"><span class="lbl">Фактический остаток, ${symbol(a.currency)}</span>
         ${kpField('actual', { placeholder: String(bal).replace('.', ',') })}</div>
-      ${keypad(true)}
       <button class="toggle-row" data-acckind role="switch" aria-checked="${a.kind === 'free'}">
         <span class="grow" style="display:flex;flex-direction:column;text-align:left"><span style="font-size:16px">Учитывать в общем балансе</span>
         <span class="xs muted">«Свободных всего» и дневной лимит</span></span>
@@ -393,9 +392,8 @@ function sheetView() {
       <div class="field"><label for="gname">Название</label><input id="gname" value="${esc(d.name)}" maxlength="60"></div>
       <div class="field"><span class="lbl">Валюта цели</span><div class="chips">${quick.map((c) => `<button class="chip ${c === d.currency ? 'on' : ''}" data-gcur="${c}">${c}</button>`).join('')}<button class="chip muted" data-gcur="more">Ещё…</button></div></div>
       <div class="field"><span class="lbl">Накоплено, ${symbol(d.currency)}</span>${kpField('gsaved')}</div>
-      ${state.kp === 'gsaved' ? keypad(true) : ''}
       <div class="field"><span class="lbl">Цель, ${symbol(d.currency)}</span>${kpField('gtarget')}</div>
-      ${state.kp === 'gtarget' ? keypad(true) : ''}
+
       <div class="two"><button class="btn light" data-close>Отмена</button><button class="btn" data-goal-save>Сохранить</button></div>
       ${s.id ? '<button class="btn danger" data-goal-del>Удалить цель</button>' : ''}`;
   }
@@ -410,7 +408,8 @@ function sheetView() {
       ${s.id ? (d.archived ? '<button class="btn light" data-cat-unarchive>Вернуть из архива</button>'
         : used ? '<button class="btn danger" data-cat-archive>Убрать в архив</button>' : '<button class="btn danger" data-cat-delete>Удалить категорию</button>') : ''}`;
   }
-  return `<div class="overlay" data-close-overlay><div class="sheet" role="dialog" aria-modal="true"><div class="grabber"></div>${inner}</div></div>`;
+  // The keypad docks at the bottom of the screen like a keyboard; the sheet makes room above it.
+  return `<div class="overlay" data-close-overlay><div class="sheet ${state.kp ? 'with-kp' : ''}" role="dialog" aria-modal="true"><div class="grabber"></div>${inner}</div></div>${keypad()}`;
 }
 
 function loginView() {
@@ -442,9 +441,17 @@ function render() {
   else if (r === 'import') html = importView();
   else html = homeView();
   const scroll = window.scrollY;
+  const sheetScroll = app.querySelector('.sheet')?.scrollTop || 0;
   const focusId = document.activeElement?.id;
   app.innerHTML = html + sheetView() + (state.toast ? `<div class="toast" role="status">${esc(state.toast)}</div>` : '');
   window.scrollTo(0, scroll);
+  const sheet = app.querySelector('.sheet');
+  if (sheet) {
+    sheet.scrollTop = sheetScroll;
+    const f = sheet.querySelector('.kp-field.on');
+    if (f && render.kp !== state.kp) f.scrollIntoView({ block: 'nearest' });
+  }
+  render.kp = state.kp;
   if (focusId) { const el = document.getElementById(focusId); if (el && el.tagName === 'INPUT' && el.type !== 'file' && el.type !== 'date') { el.focus(); const v = el.value; el.value = ''; el.value = v; } }
   if (r === 'categories') setupSortable();
 }
