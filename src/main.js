@@ -24,6 +24,7 @@ const state = {
   toast: '',
   busy: false,
   imp: null,                 // import screen state
+  kpFresh: false,            // keypad field still holds the filled-in value (digits replace it, operators continue it)
   kp: null,                  // calculator keypad: which field it types into ('amount' | 'actual' | 'gsaved' | 'gtarget')
 };
 const store = {
@@ -90,14 +91,14 @@ function kpCommit() {
   if (!t) return;
   const e = kpGet(t);
   if (kpHasOps(e) || /,$/.test(e)) { const v = evalExpr(e); kpSet(t, v === null ? '' : kpFromNumber(v)); }
-  state.kp = null;
+  state.kp = null; state.kpFresh = false;
 }
 /** The tappable value of a keypad field: expression with a caret while typing, result preview under it. */
 function kpField(t, { placeholder = '0', sym = '', big = false } = {}) {
   const e = kpGet(t), on = state.kp === t;
   const v = kpHasOps(e) ? evalExpr(e) : null;
-  const text = e ? esc(kpPretty(e)) : `<span class="ph">${esc(placeholder)}</span>`;
-  return `<button class="kp-field ${big ? 'big' : ''} ${on ? 'on' : ''} ${e.length > 9 ? 'long' : ''}" data-kp="${t}" aria-label="Сумма">
+  const text = e ? `<span class="kp-num">${esc(kpPretty(e))}</span>` : `<span class="ph">${esc(placeholder)}</span>`;
+  return `<button class="kp-field ${big ? 'big' : ''} ${on ? 'on' : ''} ${on && state.kpFresh && e ? 'fresh' : ''} ${e.length > 9 ? 'long' : ''}" data-kp="${t}" aria-label="Сумма">
     <span class="kp-expr">${text}${on ? '<span class="caret"></span>' : ''}${sym ? `<span class="sym">${esc(sym)}</span>` : ''}</span>
     ${on && v !== null ? `<span class="kp-preview ${v < 0 ? 'minus' : ''}">= ${fmt(v).replace(/ ₾$/, '')}${sym ? ` ${esc(sym)}` : ''}</span>` : ''}</button>`;
 }
@@ -559,10 +560,11 @@ app.addEventListener('click', (e) => {
   // calculator keypad
   if (d.key) {
     if (d.key === 'done') kpCommit();
-    else kpSet(state.kp, kpInput(kpGet(state.kp), d.key));
+    else kpSet(state.kp, kpInput(kpGet(state.kp), d.key, state.kpFresh));
+    state.kpFresh = false;
     render(); return;
   }
-  if (d.kp) { if (state.kp !== d.kp) { readGoalDraft(); kpCommit(); state.kp = d.kp; } render(); return; }
+  if (d.kp) { if (state.kp !== d.kp) { readGoalDraft(); kpCommit(); state.kp = d.kp; state.kpFresh = !!kpGet(d.kp); } render(); return; }
 
   if (d.closeOverlay !== undefined) { if (e.target === t) { state.sheet = null; state.kp = null; render(); } return; }
   if (d.close !== undefined) { state.sheet = null; state.kp = null; render(); return; }
@@ -573,7 +575,13 @@ app.addEventListener('click', (e) => {
   if (d.loginmode !== undefined) { state.login = { mode: state.login.mode === 'in' ? 'up' : 'in', error: '', info: '' }; render(); return; }
 
   // home
-  if (d.reconcile) { state.sheet = { type: 'reconcile', accountId: d.reconcile, actual: '' }; state.kp = 'actual'; render(); return; }
+  if (d.reconcile) {
+    const a = byId(accs(), d.reconcile);
+    const actual = kpFromNumber(accountBalance(a, spentByAccount(state.data.ops)));
+    state.sheet = { type: 'reconcile', accountId: d.reconcile, actual };
+    state.kp = 'actual'; state.kpFresh = true;
+    render(); return;
+  }
   if (d.acckind !== undefined) {
     const a = byId(accs(), state.sheet.accountId);
     guard(async () => {

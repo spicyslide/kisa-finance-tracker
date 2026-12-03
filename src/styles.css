@@ -111,6 +111,8 @@ a { color: inherit; text-decoration: none; }
 .kp-expr { display: flex; align-items: baseline; flex-wrap: wrap; font-size: 26px; font-weight: 600; line-height: 1.15; word-break: break-all; }
 .kp-expr .ph { color: var(--placeholder); font-weight: 400; }
 .kp-expr .sym { font-size: .77em; color: var(--muted); margin-left: 8px; font-weight: 700; }
+/* a filled-in value looks selected: digits replace it, operators continue it */
+.kp-field.fresh .kp-num { background: #D6E4FF; border-radius: 6px; padding: 0 3px; margin-left: -3px; }
 .kp-preview { font-size: 15px; font-weight: 600; color: var(--muted); }
 .caret { display: inline-block; width: 2px; height: .9em; background: var(--text); align-self: center; margin-left: 2px; animation: caret 1s steps(1) infinite; }
 @keyframes caret { 50% { opacity: 0; } }

@@ -171,9 +171,13 @@ export const KP_OPS = ['+', '−', '×', '÷'];
 const isOp = (ch) => KP_OPS.includes(ch);
 const lastNumber = (expr) => expr.split(/[+−×÷]/).pop();
 
-/** Apply one keypad key to an expression string and return the new string. */
-export function kpInput(expr, key) {
-  const s = expr || '';
+/**
+ * Apply one keypad key to an expression string and return the new string.
+ * `fresh`: the field still holds a value that was filled in for you (the current balance, a saved amount).
+ * Then a digit or comma starts a new number, while an operator or % continues from that value.
+ */
+export function kpInput(expr, key, fresh = false) {
+  const s = fresh && (/^\d$/.test(key) || key === ',') ? '' : expr || '';
   const last = s.slice(-1);
   if (key === 'C') return '';
   if (key === '⌫') return s.slice(0, -1);

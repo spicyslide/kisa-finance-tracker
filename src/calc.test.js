@@ -182,6 +182,13 @@ describe('calculator', () => {
     expect(type('50%%')).toBe('50%');
     expect(kpInput('12+3', '⌫')).toBe('12+');
     expect(kpInput('12+3', 'C')).toBe('');
+    // a filled-in value: digits replace it, operators continue it
+    expect(kpInput('1250', '3', true)).toBe('3');
+    expect(kpInput('1250', ',', true)).toBe('0,');
+    expect(kpInput('1250', '+', true)).toBe('1250+');
+    expect(kpInput('1250', '%', true)).toBe('1250%');
+    expect(kpInput('1250', '⌫', true)).toBe('125');
+    expect(kpInput('−50', '+', true)).toBe('−50+');
   });
   it('helpers', () => {
     expect(kpPretty('250−15%')).toBe('250 − 15%');
