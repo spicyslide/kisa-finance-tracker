@@ -33,10 +33,10 @@ function supabaseBackend() {
   const ok = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
   const ratesCache = {};
 
-  async function selectAll(table, order) {
+  async function selectAll(table, order, filter = (q) => q) {
     const out = [];
     for (let from = 0; ; from += 1000) {
-      let q = sb.from(table).select('*').range(from, from + 999);
+      let q = filter(sb.from(table).select('*')).range(from, from + 999);
       for (const [col, asc] of order) q = q.order(col, { ascending: asc });
       const rows = ok(await q);
       out.push(...rows);
@@ -63,16 +63,25 @@ function supabaseBackend() {
       const goals = ok(await sb.from('goals').select('id').limit(1));
       if (!goals.length) ok(await sb.from('goals').insert(DEFAULT_GOALS));
     },
-    async loadAll() {
+    /**
+     * Everything the home screen needs. With `since` (YYYY-MM-DD) only recent operations are loaded:
+     * those on or after `since`, plus every expense made in the app (balances depend on them).
+     */
+    async loadAll(since) {
+      const recent = since ? (q) => q.or(`date.gte.${since},is_imported.eq.false`) : undefined;
       const [accounts, categories, ops, goals] = await Promise.all([
         selectAll('accounts', [['sort_order', true]]),
         selectAll('categories', [['sort_order', true]]),
-        selectAll('operations', [['date', false], ['created_at', false]]),
+        selectAll('operations', [['date', false], ['created_at', false]], recent),
         selectAll('goals', [['sort_order', true], ['created_at', true]]),
       ]);
       return { accounts, categories, ops, goals };
     },
 
+    /** The rest of the history: imported operations before `since`. */
+    async loadOlder(since) {
+      return selectAll('operations', [['date', false], ['created_at', false]], (q) => q.lt('date', since).eq('is_imported', true));
+    },
     async addOp(o) { return ok(await sb.from('operations').insert(o).select().single()); },
     async updateOp(id, p) { return ok(await sb.from('operations').update(p).eq('id', id).select().single()); },
     async deleteOp(id) { ok(await sb.from('operations').delete().eq('id', id)); },
@@ -143,7 +152,14 @@ function demoBackend() {
     onAuth() {},
     async signIn() {}, async signUp() { return {}; }, async signOut() { location.search = ''; },
     async ensureDefaults() {},
-    async loadAll() { return structuredClone({ accounts, categories, ops, goals }); },
+    async loadAll(since) {
+      const recent = since ? ops.filter((o) => o.date >= since || !o.is_imported) : ops;
+      return structuredClone({ accounts, categories, ops: recent, goals });
+    },
+    async loadOlder(since) {
+      await new Promise((r) => setTimeout(r, 400)); // let the demo show the loading state
+      return structuredClone(ops.filter((o) => o.date < since && o.is_imported));
+    },
     async addOp(o) { const r = { ...o, id: id(), is_imported: false, created_at: new Date().toISOString() }; ops.unshift(r); return r; },
     async updateOp(i, p) { return patch(ops, i, p); },
     async deleteOp(i) { del(ops, i); },

@@ -20,6 +20,9 @@ const state = {
   sheet: null,               // { type, ... }
   form: null,                // expense form
   historyLimit: 150,
+  olderError: false,         // fetching the older history failed (no automatic retries)
+  full: false,               // older history (before state.since) is loaded too
+  since: null,               // start of the recent period loaded at startup
   stats: { month: monthKey(todayIso()), freeOnly: false, hint: null },
   toast: '',
   busy: false,
@@ -249,7 +252,8 @@ function historyView() {
     <div class="h1">История</div>
     ${groups.map((g) => `<div class="day-head"><b>${dayLong(g.date)}</b><span>${fmt(-totals[g.date])}</span></div>
       <section class="card" style="overflow:hidden">${g.ops.map((o) => opRow(o, { swipe: true })).join('')}</section>`).join('')}
-    ${all.length > shown.length ? `<button class="btn light" data-more>Показать ещё</button>` : ''}
+    ${all.length > shown.length ? `<button class="btn light" data-more>Показать ещё</button>`
+      : !state.full ? `<button class="btn light" data-older ${olderLoading ? 'disabled' : ''}>${olderLoading ? 'Загружаю…' : state.olderError ? 'Не загрузилось — повторить' : 'Показать более ранние'}</button>` : ''}
     ${!all.length ? '<div class="small muted" style="padding:0 4px">Операций пока нет.</div>' : ''}
     <span class="xs muted" style="padding:0 4px">Свайп влево — удалить. Нажатие — открыть для правки.</span>
     <button class="btn light" data-go="import" style="margin-top:8px">Импорт истории из файла</button>
@@ -257,6 +261,17 @@ function historyView() {
 }
 
 // ---------- stats
+function statsLoadingView() {
+  const bar = (w, h) => `<span class="sk" style="width:${w};height:${h}px"></span>`;
+  const row = `<div class="item"><span class="sk sk-tile"></span><span class="grow">${bar('50%', 15)}</span>${bar('70px', 15)}</div>`;
+  return `<div class="screen"><main class="content" aria-busy="true">
+    <div class="h1">Статистика</div>
+    ${state.olderError ? `<span class="small muted" style="padding:0 4px">Не удалось загрузить историю. Проверьте интернет.</span>
+      <button class="btn light" data-older>Повторить</button>` : '<span class="small muted" style="padding:0 4px">Загружаю историю…</span>'}
+    <section class="card hero">${bar('140px', 14)}${bar('180px', 40)}</section>
+    <section class="card list">${row.repeat(6)}</section>
+  </main>${tabbar('stats')}</div>`;
+}
 function statsView() {
   const s = state.stats;
   const freeIds = new Set(accs().filter((a) => a.kind === 'free').map((a) => a.id));
@@ -400,7 +415,8 @@ function sheetView() {
   }
   if (s.type === 'category') {
     const d = s.draft;
-    const used = s.id && state.data.ops.some((o) => o.category_id === s.id);
+    if (s.id && !state.full) ensureFull();
+    const used = s.id && (!state.full || state.data.ops.some((o) => o.category_id === s.id));
     inner = `<h2>${s.id ? 'Категория' : 'Новая категория'}</h2>
       <div class="row">${catTile(d, 48)}<div class="field grow"><label for="cname">Название</label><input id="cname" value="${esc(d.name)}" maxlength="40"></div></div>
       <div class="field"><span class="lbl">Иконка</span><div class="icon-pick">${CATEGORY_ICONS.map((i) => `<button class="${i === d.icon ? 'on' : ''}" data-cicon="${i}" aria-label="${i}">${catTile({ ...d, icon: i }, 40)}</button>`).join('')}</div></div>
@@ -436,7 +452,7 @@ function render() {
   let html;
   if (r === 'add' || r === 'edit') html = state.form ? addView() : homeView();
   else if (r === 'history') html = historyView();
-  else if (r === 'stats') html = statsView();
+  else if (r === 'stats') { if (!state.full) ensureFull(); html = state.full ? statsView() : statsLoadingView(); }
   else if (r === 'fund') html = fundView();
   else if (r === 'categories') html = categoriesView();
   else if (r === 'import') html = importView();
@@ -479,9 +495,33 @@ function setupSortable() {
 }
 
 // ---------------------------------------------------------------- actions
+// Startup loads only the last RECENT_MONTHS months (plus every expense made in the app, which balances need).
+// Older history is fetched once, when a screen needs it: Statistics, the end of History, category deletion.
+const RECENT_MONTHS = 3;
+const recentSince = () => `${addMonths(monthKey(todayIso()), 1 - RECENT_MONTHS)}-01`;
+let olderLoading = null;
+
 async function loadData() {
-  state.data = await db.loadAll();
+  const since = recentSince();
+  const data = await db.loadAll(since);
+  // keep the older part already in memory (checked after the await: it may have arrived meanwhile)
+  if (state.full) data.ops.push(...state.data.ops.filter((o) => o.date < since && o.is_imported));
+  state.data = data;
+  state.since = since;
   try { state.rates = await db.rates(todayIso()); } catch { state.rates = {}; }
+}
+/** Fetch the older history once; re-render when it arrives. */
+function ensureFull({ retry = false } = {}) {
+  if (retry) state.olderError = false;
+  if (state.full || olderLoading || state.olderError) return olderLoading;
+  const since = state.since;
+  olderLoading = db.loadOlder(since).then((older) => {
+    const have = new Set(state.data.ops.map((o) => o.id));
+    state.data.ops.push(...older.filter((o) => !have.has(o.id)));
+    state.full = true;
+  }).catch(() => { state.olderError = true; })
+    .finally(() => { olderLoading = null; render(); });
+  return olderLoading;
 }
 
 async function saveExpense() {
@@ -548,6 +588,7 @@ async function runImport() {
   }));
   await db.importHistory(out, (n) => { s.progress = n; render(); });
   s.done = out.length;
+  state.full = false; // imported rows may be old: fetch the older part again when needed
   await loadData();
 }
 
@@ -628,6 +669,7 @@ app.addEventListener('click', (e) => {
 
   // history
   if (d.more !== undefined) { state.historyLimit += 300; render(); return; }
+  if (d.older !== undefined) { if (route()[0] === 'history') state.historyLimit += 300; ensureFull({ retry: true }); render(); return; }
 
   // stats
   if (d.month) { state.stats.month = addMonths(state.stats.month, Number(d.month)); state.stats.hint = null; render(); return; }
